@@ -8,7 +8,7 @@ struct LauncherApp: App {
     @StateObject private var model = LauncherModel()
 
     var body: some Scene {
-        Window("Silent Hill PC", id: "main") {
+        Window("Silent Hill", id: "main") {
             LauncherView()
                 .environmentObject(model)
         }
@@ -385,7 +385,7 @@ struct LauncherView: View {
         Form {
             Section {
                 if GameInstall.isTranslocated {
-                    Label("Move Silent Hill PC into your Applications folder, then open it from there.",
+                    Label("Move Silent Hill into your Applications folder, then open it from there.",
                           systemImage: "exclamationmark.triangle.fill")
                         .foregroundStyle(.orange)
                 }
