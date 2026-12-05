@@ -19,7 +19,7 @@
 #    ./build.sh rebuild    clean rebuild (cmake --build --clean-first)
 #    ./build.sh configure  force a fresh cmake configure, then build
 #    ./build.sh run        build, then launch the game
-#    ./build.sh app        macOS: build, then package "Silent Hill PC.app" + .dmg
+#    ./build.sh app [--disc path]  macOS: build, then package "Silent Hill.app" + .dmg
 # ===========================================================================
 set -euo pipefail
 
@@ -121,7 +121,8 @@ fi
 echo "Build OK: $EXE"
 
 if [ "$MODE" = "app" ]; then
-    bash "$SCRIPT_DIR/launcher/macos/make_app.sh" --dmg
+    shift
+    bash "$SCRIPT_DIR/launcher/macos/make_app.sh" --dmg "$@"
 fi
 
 if [ "$MODE" = "run" ]; then

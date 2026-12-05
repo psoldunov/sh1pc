@@ -1,13 +1,13 @@
-# Silent Hill PC — macOS launcher
+# Silent Hill — macOS launcher
 
-`Silent Hill PC.app` is a self-contained app for Apple Silicon Macs. It holds a
+`Silent Hill.app` is a self-contained app for Apple Silicon Macs. It holds a
 small SwiftUI launcher, the game, its map overlays and assets, plus every
 library the game needs (SDL2/SDL3, OpenAL, libjpeg). Players don't need
 Homebrew.
 
 ## Playing
 
-1. Open `Silent Hill PC.dmg` and drag **Silent Hill PC** into Applications.
+1. Open `Silent Hill.dmg` and drag **Silent Hill** into Applications.
 2. Open it. The build is ad-hoc signed, not notarized, so the first launch is
    blocked: open **System Settings → Privacy & Security** and click
    **Open Anyway**. You only do this once.
@@ -28,10 +28,11 @@ Language packs dropped into `gamedata/lang` show up in the Language list.
 
 ```sh
 cd pc_port
-./build.sh app        # build the game, then package build/macos/Silent Hill PC.app + .dmg
+./build.sh app        # build the game, then package build/macos/Silent Hill.app + .dmg
 ```
 
 Or, if the game is already built: `launcher/macos/make_app.sh [--dmg]`.
+Pass `--disc path` or set `SH_DISC` to bundle a `.bin` or `.cue` disc image.
 You need the Xcode command line tools and the Homebrew packages from `build.sh`.
 
 ## Notes

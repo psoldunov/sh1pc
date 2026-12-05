@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
 # ===========================================================================
-#  Silent Hill PC Port - macOS app bundle
+#  Silent Hill Port - macOS app bundle
 #
 #  Packages an already-built game (pc_port/build, via ./build.sh) into a
-#  self-contained "Silent Hill PC.app": the SwiftUI launcher, the game binary,
+#  self-contained "Silent Hill.app": the SwiftUI launcher, the game binary,
 #  the map .dylibs, shipped assets and every Homebrew library the game links
 #  (SDL2 / SDL3, openal-soft, jpeg-turbo), so players need no Homebrew.
 #
 #  Usage (from anywhere):
-#    launcher/macos/make_app.sh           -> pc_port/build/macos/Silent Hill PC.app
-#    launcher/macos/make_app.sh --dmg     -> ...plus "Silent Hill PC.dmg" next to it
+#    launcher/macos/make_app.sh           -> pc_port/build/macos/Silent Hill.app
+#    launcher/macos/make_app.sh [--dmg] [--disc path]  (or SH_DISC=path)
 #
 #  Requires the Xcode command line tools (swiftc, codesign, iconutil).
 # ===========================================================================
@@ -19,11 +19,28 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PC_PORT="$(cd "$HERE/../.." && pwd)"
 BUILD_DIR="${SH_BUILD_DIR:-$PC_PORT/build}"
 OUT_DIR="$BUILD_DIR/macos"
-APP_NAME="Silent Hill PC"
+APP_NAME="Silent Hill"
 APP="$OUT_DIR/$APP_NAME.app"
 WIN_RES="$PC_PORT/launcher/SilentHillPC_Launcher/Resources"
 MAKE_DMG=0
-[ "${1:-}" = "--dmg" ] && MAKE_DMG=1
+DISC="${SH_DISC:-}"
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        --dmg) MAKE_DMG=1; shift ;;
+        --disc) [ "$#" -ge 2 ] || { echo "ERROR: --disc requires a path." >&2; exit 1; }; DISC="$2"; shift 2 ;;
+        *) echo "ERROR: unknown option: $1" >&2; exit 1 ;;
+    esac
+done
+if [ -n "$DISC" ]; then
+    [ -f "$DISC" ] && [ -r "$DISC" ] || { echo "ERROR: disc image is missing or unreadable: $DISC" >&2; exit 1; }
+    case "$DISC" in
+        *.[cC][uU][eE])
+            CUE_BIN="$(sed -nE 's/^[[:space:]]*[Ff][Ii][Ll][Ee][[:space:]]+"([^"]+)"[[:space:]]+[Bb][Ii][Nn][Aa][Rr][Yy].*/\1/p' "$DISC" | head -n 1)"
+            [ -n "$CUE_BIN" ] || { echo "ERROR: no binary file named in cue: $DISC" >&2; exit 1; }
+            DISC="$(dirname "$DISC")/$CUE_BIN" ;;
+    esac
+    [ -f "$DISC" ] && [ -r "$DISC" ] || { echo "ERROR: disc image is missing or unreadable: $DISC" >&2; exit 1; }
+fi
 
 [ "$(uname -s)" = "Darwin" ] || { echo "ERROR: macOS only." >&2; exit 1; }
 [ -x "$BUILD_DIR/SilentHillPC" ] || { echo "ERROR: $BUILD_DIR/SilentHillPC not found - run ./build.sh first." >&2; exit 1; }
@@ -40,6 +57,9 @@ GAME_RES="$CONTENTS/Resources/game"
 mkdir -p "$CONTENTS/MacOS" "$FW" "$GAME_RES/maps"
 
 # --- Launcher --------------------------------------------------------------
+if [ -z "${SDKROOT:-}" ] && [ ! -e /Library/Developer/CommandLineTools/usr/lib/swift/host/plugins/libSwiftUIMacros.dylib ] && [ -d /Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk ]; then
+    export SDKROOT=/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk
+fi
 swiftc -O -parse-as-library -target arm64-apple-macos13.0 \
     -o "$CONTENTS/MacOS/SilentHillLauncher" "$HERE"/Sources/*.swift
 
@@ -48,6 +68,10 @@ cp "$BUILD_DIR/SilentHillPC" "$CONTENTS/MacOS/SilentHillPC"
 cp "$BUILD_DIR"/maps/*.dylib "$GAME_RES/maps/"
 cp -R "$PC_PORT/assets/." "$GAME_RES/"
 cp "$PC_PORT/config.cfg" "$GAME_RES/config.cfg"
+if [ -n "$DISC" ]; then
+    mkdir -p "$GAME_RES/gamedata"
+    install -m 0644 "$DISC" "$GAME_RES/gamedata/"
+fi
 cp "$WIN_RES/launcher.png" "$CONTENTS/Resources/launcher.png"
 
 # --- ANGLE (renderer = metal) -------------------------------------------------
@@ -69,7 +93,7 @@ done
 bundle_deps() {
     local bin="$1" dep base
     for dep in $(otool -L "$bin" | tail -n +2 | awk '{print $1}'); do
-        case "$dep" in /opt/homebrew/*|/usr/local/*) ;; *) continue ;; esac
+        case "$dep" in /opt/homebrew/*|/usr/local/*|/nix/store/*) ;; *) continue ;; esac
         base="$(basename "$dep")"
         install_name_tool -change "$dep" "@executable_path/../Frameworks/$base" "$bin" 2>/dev/null
         if [ ! -f "$FW/$base" ]; then
@@ -98,7 +122,7 @@ for sdl2 in "$FW"/libSDL2*.dylib; do
     fi
 done
 
-if otool -L "$CONTENTS/MacOS/SilentHillPC" "$FW"/*.dylib | grep -E '^\s+(/opt/homebrew|/usr/local)/'; then
+if otool -L "$CONTENTS/MacOS/SilentHillPC" "$FW"/*.dylib | grep -E '^\s+(/opt/homebrew|/usr/local|/nix/store)/'; then
     echo "ERROR: Homebrew paths still referenced (above)." >&2
     exit 1
 fi
@@ -106,11 +130,10 @@ fi
 # --- Icon -------------------------------------------------------------------
 ICON_TMP="$(mktemp -d)"
 trap 'rm -rf "$ICON_TMP"' EXIT
-sips --padToHeightWidth 384 384 "$WIN_RES/icon.png" --out "$ICON_TMP/square.png" >/dev/null
 mkdir "$ICON_TMP/AppIcon.iconset"
 for sz in 16 32 128 256 512; do
-    sips -z $sz $sz "$ICON_TMP/square.png" --out "$ICON_TMP/AppIcon.iconset/icon_${sz}x${sz}.png" >/dev/null
-    sips -z $((sz * 2)) $((sz * 2)) "$ICON_TMP/square.png" --out "$ICON_TMP/AppIcon.iconset/icon_${sz}x${sz}@2x.png" >/dev/null
+    sips -z $sz $sz "$HERE/AppIcon.png" --out "$ICON_TMP/AppIcon.iconset/icon_${sz}x${sz}.png" >/dev/null
+    sips -z $((sz * 2)) $((sz * 2)) "$HERE/AppIcon.png" --out "$ICON_TMP/AppIcon.iconset/icon_${sz}x${sz}@2x.png" >/dev/null
 done
 iconutil -c icns "$ICON_TMP/AppIcon.iconset" -o "$CONTENTS/Resources/AppIcon.icns"
 
