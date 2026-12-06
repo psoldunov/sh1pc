@@ -45,6 +45,25 @@ jobs:
           # formula (8.x) is not keg-only, so pkg-config finds it unaided.
           brew install gcc cmake ninja pkg-config sdl2 openal-soft jpeg-turbo ffmpeg
 
+      # renderer = metal needs ANGLE's libEGL + libGLESv2 in pc_port/angle/
+      # BEFORE the build: CMake decides at configure time whether to copy them.
+      # A cold build is a ~12 GB checkout, so the dylibs are cached on the script
+      # that pins ANGLE's commit and args. ANGLE is optional, so a failed build
+      # ships the release without Metal instead of failing it.
+      - name: Restore ANGLE (renderer = metal)
+        id: angle-cache
+        uses: actions/cache@v4
+        with:
+          path: pc_port/angle
+          key: angle-macos-arm64-${{ hashFiles('pc_port/launcher/macos/build_angle.sh') }}
+
+      - name: Build ANGLE (renderer = metal)
+        if: steps.angle-cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        env:
+          ANGLE_WORK_DIR: ${{ runner.temp }}/angle-src
+        run: bash pc_port/launcher/macos/build_angle.sh
+
       - name: Build (build.sh -> Ninja + map .dylib overlays)
         run: |
           cd pc_port
@@ -83,6 +102,8 @@ jobs:
             install_name_tool -id "@loader_path/libSDL3.dylib" "$STAGE/libSDL3.dylib"
             echo "Bundled libSDL3.dylib for sdl2-compat"
           fi
+          # renderer = metal: PsyCross dlopens ANGLE from the executable's folder.
+          [ ! -f pc_port/angle/libEGL.dylib ] || cp pc_port/angle/libEGL.dylib pc_port/angle/libGLESv2.dylib "$STAGE/"
           if otool -L "$STAGE/SilentHillPC" "$STAGE"/*.dylib "$STAGE"/maps/*.dylib | grep -q '/opt/homebrew/\|/usr/local/'; then
             echo "ERROR: Homebrew load paths remain after bundling:" >&2
             otool -L "$STAGE/SilentHillPC" "$STAGE"/*.dylib "$STAGE"/maps/*.dylib | grep '/opt/homebrew/\|/usr/local/' >&2
@@ -160,6 +181,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: SHPC-macos-arm64-app
-          path: pc_port/build/macos/Silent Hill PC.dmg
+          path: pc_port/build/macos/Silent Hill.dmg
           if-no-files-found: error
           retention-days: 90

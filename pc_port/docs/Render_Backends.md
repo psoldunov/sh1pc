@@ -88,28 +88,21 @@ Needed: `libEGL.dylib` and `libGLESv2.dylib`, arm64, built with
 `angle_enable_metal=true`. Put them in `pc_port/angle/`; CMake copies them
 beside the executable and `make_app.sh` into `Contents/Frameworks/`.
 
-- **Build them** (about fifteen minutes, mostly the 12 GB fetch; needs Xcode
-  plus its Metal Toolchain component, `xcodebuild -downloadComponent
-  MetalToolchain`, because ANGLE precompiles its internal Metal shaders):
+`launcher/macos/build_angle.sh` builds both into `pc_port/angle/` from the
+ANGLE commit pinned at its top. It takes about fifteen minutes, mostly the
+12 GB fetch, and needs Xcode with its Metal Toolchain component, because ANGLE
+precompiles its internal Metal shaders; the script downloads the toolchain when
+it is missing. Set `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer`
+first if `xcode-select` points at the Command Line Tools. The macOS CI runs the
+same script and caches the dylibs, so its zip and app ship with Metal.
 
-  ```sh
-  git clone https://chromium.googlesource.com/chromium/tools/depot_tools.git
-  export PATH="$PWD/depot_tools:$PATH"
-  mkdir angle && cd angle && fetch --no-history angle   # checks out into this directory
-  gn gen out/MacMetal --args='is_debug=false is_component_build=false angle_enable_metal=true angle_enable_gl=false angle_enable_vulkan=false angle_enable_swiftshader=false angle_enable_null=false angle_build_tests=false target_os="mac" target_cpu="arm64" mac_deployment_target="13.0" symbol_level=0'
-  autoninja -C out/MacMetal libEGL libGLESv2
-  ```
+The script's gn args turn off every backend but Metal. `PsyX_Angle_Create`
+selects the backend explicitly, so those flags only make the build smaller and
+faster; a Chromium build with everything enabled works the same. The script
+also checks that `libGLESv2.dylib` contains `EGL_ANGLE_platform_angle_metal`.
 
-  The backend is selected explicitly by `PsyX_Angle_Create`, so the other
-  `angle_enable_*=false` flags only make the build smaller and faster; a
-  Chromium build with everything enabled works the same. Last built and tested
-  from ANGLE `9addc2983b90`.
-- **Or borrow them.** Every Electron app on the Mac ships Chromium's ANGLE in
-  `Contents/Frameworks/Electron Framework.framework/Versions/A/Libraries/`
-  (VS Code and Discord, for instance), and the Metal backend is compiled into
-  those. Fine for trying it; build your own for anything you distribute.
-
-Verify a build with `strings -a libGLESv2.dylib | grep EGL_ANGLE_platform_angle_metal`.
+Electron apps no longer have the dylibs to borrow: Electron 45.6.1's framework
+ships neither, because Chromium now links ANGLE statically on macOS.
 
 ### Known differences on Metal
 
